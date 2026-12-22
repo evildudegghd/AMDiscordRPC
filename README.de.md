@@ -36,8 +36,8 @@ Die EXE liegt in `bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`. Ein
 - Playlists und der nächste Titel werden nicht angezeigt.
 - Titel und Künstler werden an die iTunes Search API gesendet, um Links und Cover zu finden.
 
-## [!NOTE]
-- Icon bitte selbst im Internet suchen und als `icon.ico` im selben Ordner wie das Repo speichern
+> [!NOTE]
+> Icon bitte selbst im Internet suchen und als `icon.ico` im selben Ordner wie das Repo speichern.
 
 ## Haftungsausschluss
 
