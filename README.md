@@ -1,6 +1,8 @@
 # AppleMusicRpc
 
-Discord Rich Presence for Apple Music and iTunes on Windows. · [Hier für Deutsch](README.de.md)
+Discord Rich Presence for Apple Music and iTunes on Windows. 
+
+### [Für deutsche Übersetzung hier klicken!](README.de.md)
 
 ## Features
 
