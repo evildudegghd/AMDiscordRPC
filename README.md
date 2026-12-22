@@ -1,6 +1,6 @@
 # AppleMusicRpc
 
-Discord Rich Presence for Apple Music and iTunes on Windows. · [Deutsch](#deutsch)
+Discord Rich Presence for Apple Music and iTunes on Windows. · [Deutsch](README.de.md)
 
 ## Features
 
@@ -35,16 +35,6 @@ The EXE is in `bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`. An opt
 - Discord may hide your own buttons from you. Others can see them.
 - Playlists and the next track are not shown.
 - Titles and artists are sent to the iTunes Search API to find links and covers.
-
-## Deutsch
-
-Discord Rich Presence für Apple Music und iTunes unter Windows.
-
-**Funktionen:** Titel, Künstler, Album, Cover, Fortschritt, anklickbare Links, Buttons, Pausiert-Status, Tray-Menü (Steuerung, Lautstärke, Links kopieren, Status anzeigen, Autostart).
-
-**Einrichtung:** Anwendung im Discord Developer Portal anlegen, Application ID bei `ClientId` eintragen, die Art Assets `applemusic` und `itunes` hochladen und mit dem obigen Befehl bauen.
-
-**Hinweise:** Eigene Buttons sind für dich eventuell unsichtbar. Titel und Künstler werden für Links und Cover an die iTunes Search API gesendet.
 
 ## Disclaimer
 
