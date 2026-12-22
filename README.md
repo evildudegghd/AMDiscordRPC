@@ -38,7 +38,7 @@ The EXE is in `bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`. An opt
 - Playlists and the next track are not shown.
 - Titles and artists are sent to the iTunes Search API to find links and covers.
 > [!NOTE]
-> Please search the icon online, rename it to `icon.ico` and save it in the same folder as the repo.
+> Please find an icon online and save it as `icon.ico` in the repository’s root folder.
 
 ## Disclaimer
 
