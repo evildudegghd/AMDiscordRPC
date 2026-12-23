@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DiscordRPC;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
@@ -316,6 +317,7 @@ internal sealed class TrayContext : ApplicationContext
         if (!_cache.TryGetValue(track, out Links? links))
         {
             links = await FindLinksAsync(title, artist, album);
+
             if (links is not null) _cache[track] = links;
         }
 
@@ -334,29 +336,49 @@ internal sealed class TrayContext : ApplicationContext
     {
         try
         {
-            string term = Uri.EscapeDataString($"{artist} {title}");
-            string country = RegionInfo.CurrentRegion.TwoLetterISORegionName;
-            var json = await _http.GetFromJsonAsync<JsonElement>(
-                $"https://itunes.apple.com/search?term={term}&country={country}&media=music&entity=song&limit=15");
+            string country = RegionInfo.CurrentRegion.TwoLetterISORegionName.ToLowerInvariant();
+            Log($"Suche: Titel='{title}' Interpret='{artist}' Album='{album}' Land={country}");
 
-            var matches = json.GetProperty("results").EnumerateArray()
-                .Where(r => Same(Read(r, "trackName"), title))
-                .ToList();
+            // Mehrere Suchbegriffe, weil die Songsuche nicht jeden Titel findet
+            JsonElement? hit = null;
+            foreach (string term in new[] { $"{artist} {title}", $"{artist} {album}", title })
+            {
+                var results = await QueryAsync(
+                    $"search?term={Uri.EscapeDataString(term)}&country={country}&media=music&entity=song&limit=50");
+                hit = Pick(results, title, artist, album);
+                Log($"Songsuche '{term}': {results.Count} Ergebnisse, Treffer={hit is not null}");
+                if (hit is not null) break;
+            }
 
-            JsonElement? hit =
-                matches.Where(r => Same(Read(r, "collectionName"), album))
-                    .Select(r => (JsonElement?)r).FirstOrDefault()
-                ?? matches.Where(r => Same(Read(r, "artistName"), artist))
+            // Umweg über das Album und dessen Titelliste
+            JsonElement? albumHit = null;
+            if (hit is null)
+            {
+                var albums = await QueryAsync(
+                    $"search?term={Uri.EscapeDataString($"{artist} {album}")}&country={country}&media=music&entity=album&limit=25");
+
+                albumHit = albums
+                    .Where(r => SameAlbum(Read(r, "collectionName"), album) && SameArtist(Read(r, "artistName"), artist))
                     .Select(r => (JsonElement?)r).FirstOrDefault();
+                Log($"Albumsuche: {albums.Count} Ergebnisse, Treffer={albumHit is not null}");
 
-            if (hit is not { } result) return null;
+                if (albumHit is { } found && found.TryGetProperty("collectionId", out var collectionId))
+                {
+                    var songs = await QueryAsync(
+                        $"lookup?id={collectionId.GetInt64()}&country={country}&entity=song&limit=200");
+                    hit = Pick(songs, title, artist, album);
+                    Log($"Titelliste: Treffer={hit is not null}");
+                }
+            }
+
+            if ((hit ?? albumHit) is not { } result) return null;
 
             return new Links(
                 // Eigene Songseite statt Albumseite mit markiertem Titel
                 result.TryGetProperty("trackId", out var id)
-                    ? $"https://music.apple.com/{country.ToLowerInvariant()}/song/{id.GetInt64()}"
+                    ? $"https://music.apple.com/{country}/song/{id.GetInt64()}"
                     : null,
-                Same(Read(result, "collectionName"), album) ? Url(Read(result, "collectionViewUrl")) : null,
+                SameAlbum(Read(result, "collectionName"), album) ? Url(Read(result, "collectionViewUrl")) : null,
                 Url(Read(result, "artistViewUrl")),
                 Url(Read(result, "artworkUrl100").Replace("100x100bb", "512x512bb")));
 
@@ -364,10 +386,40 @@ internal sealed class TrayContext : ApplicationContext
         }
         catch (Exception ex)
         {
-            Debug.WriteLine(ex);
+            Log($"Fehler: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }
+
+    private async Task<List<JsonElement>> QueryAsync(string query)
+    {
+        var json = await _http.GetFromJsonAsync<JsonElement>($"https://itunes.apple.com/{query}");
+        return json.GetProperty("results").EnumerateArray().ToList();
+    }
+
+    private static JsonElement? Pick(List<JsonElement> results, string title, string artist, string album)
+    {
+        var matches = results
+            .Where(r => Same(Clean(Read(r, "trackName")), Clean(title)))
+            .ToList();
+
+        return matches.Where(r => SameAlbum(Read(r, "collectionName"), album)
+                    && SameArtist(Read(r, "artistName"), artist))
+                .Select(r => (JsonElement?)r).FirstOrDefault()
+            ?? matches.Where(r => SameArtist(Read(r, "artistName"), artist))
+                .Select(r => (JsonElement?)r).FirstOrDefault();
+    }
+
+    // Einer der Interpreten muss übereinstimmen, z. B. bei "A & B"
+    private static bool SameArtist(string found, string wanted) =>
+        wanted.Split(["&", ",", " x ", " feat. "], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(name => found.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+    private static bool SameAlbum(string found, string wanted) =>
+        Same(Trim(found), Trim(wanted));
+
+    private static string Trim(string album) =>
+        Regex.Replace(Clean(album), @"\s+-\s+(Single|EP)$", "", RegexOptions.IgnoreCase);
 
     private static RpcButton[]? Buttons(Links? links)
     {
@@ -504,6 +556,23 @@ internal sealed class TrayContext : ApplicationContext
 
     private static string Read(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
+
+    private static void Log(string message)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "AppleMusicRpc.log"),
+                $"{DateTime.Now:HH:mm:ss} {message}{Environment.NewLine}");
+        }
+        catch (IOException ex)
+        {
+            Debug.WriteLine(ex);
+        }
+    }
+
+    // Entfernt Zusätze wie "(feat. …)" oder "[Remastered]"
+    private static string Clean(string text) =>
+        Regex.Replace(text, @"\s*[\(\[](feat|ft|with|mit|remaster)[^\)\]]*[\)\]]", "", RegexOptions.IgnoreCase);
 
     private static bool Same(string a, string b) =>
         string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
