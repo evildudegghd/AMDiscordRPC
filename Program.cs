@@ -171,7 +171,7 @@ internal sealed class TrayContext : ApplicationContext
                 _lookup = LoadLinksAsync(track, now.Title, artist, album);
             }
 
-            if (!_showStatus)
+            if (!_showStatus || !now.Playing)
             {
                 Clear();
                 return;
@@ -181,8 +181,8 @@ internal sealed class TrayContext : ApplicationContext
             if (!_lookup.IsCompleted && Environment.TickCount64 - _lookupStarted < 1500) return;
 
             DateTime start = now.Start;
-            bool hasTimeline = now.Playing && now.Duration > TimeSpan.Zero;
-            string key = $"{track}|{now.Playing}";
+            bool hasTimeline = now.Duration > TimeSpan.Zero;
+            string key = track;
 
             bool unchanged = !_linksUpdated && key == _lastTrack &&
                              (!hasTimeline || (start - _lastStart).Duration() < TimeSpan.FromSeconds(2));
@@ -198,7 +198,7 @@ internal sealed class TrayContext : ApplicationContext
                 Type = ActivityType.Listening,
                 Details = Fit(now.Title),
                 DetailsUrl = _links?.Track is { Length: <= 256 } titleUrl ? titleUrl : null,
-                State = Fit(now.Playing ? state : $"⏸ {L("Pausiert", "Paused")} · {state}"),
+                State = Fit(state),
                 StateUrl = _links?.Artist is { Length: <= 256 } artistUrl ? artistUrl : null,
                 Timestamps = hasTimeline ? new Timestamps(start, start + now.Duration) : null,
                 Buttons = Buttons(_links),
@@ -361,6 +361,26 @@ internal sealed class TrayContext : ApplicationContext
                     .Where(r => SameAlbum(Read(r, "collectionName"), album) && SameArtist(Read(r, "artistName"), artist))
                     .Select(r => (JsonElement?)r).FirstOrDefault();
                 Log($"Albumsuche: {albums.Count} Ergebnisse, Treffer={albumHit is not null}");
+
+                // Diskografie des Interpreten, falls auch die Albumsuche nichts findet
+                if (albumHit is null)
+                {
+                    var artists = await QueryAsync(
+                        $"search?term={Uri.EscapeDataString(artist)}&country={country}&media=music&entity=musicArtist&limit=10");
+
+                    foreach (var candidate in artists.Where(r => SameArtist(Read(r, "artistName"), artist)).Take(3))
+                    {
+                        if (!candidate.TryGetProperty("artistId", out var artistId)) continue;
+
+                        var discography = await QueryAsync(
+                            $"lookup?id={artistId.GetInt64()}&country={country}&entity=album&limit=200");
+                        albumHit = discography
+                            .Where(r => SameAlbum(Read(r, "collectionName"), album))
+                            .Select(r => (JsonElement?)r).FirstOrDefault();
+                        Log($"Diskografie: {discography.Count} Einträge, Treffer={albumHit is not null}");
+                        if (albumHit is not null) break;
+                    }
+                }
 
                 if (albumHit is { } found && found.TryGetProperty("collectionId", out var collectionId))
                 {
